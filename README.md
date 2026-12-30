@@ -11,7 +11,7 @@
 | Профиль | Цель OpenWrt 19.07.10 | Флаги | Зависимости | Для чего |
 | :--- | :--- | :--- | :--- | :--- |
 | **4/32 МБ (minimal)** | `ar71xx/tiny`, `ath79/tiny` | `-Os -s --gc-sections`, без `STATUSOUT` | только `libc` | Штатный TL-WR740N без LuCI (~250 КБ свободно в `/overlay`) |
-| **8/64 МБ (full)** | `ar71xx/generic`, `ath79/generic` | `-Os -s --gc-sections`, со `STATUSOUT` | `libc`, `+libpcap1` | Модифицированные роутеры с 8 МБ Flash / 64 МБ RAM и поддержкой BPF |
+| **8/64 МБ (full)** | `ar71xx/generic`, `ath79/generic` | `-Os -s --gc-sections`, со `STATUSOUT` | `libc`, `+libpcap` | Модифицированные роутеры с 8 МБ Flash / 64 МБ RAM и поддержкой BPF |
 
 По умолчанию используется **`hcxdumptool 6.2.7`** — последняя зрелая версия ветки 6.2, совместимая с ядром Linux 4.14 (ветка 6.3+ перешла на RTNETLINK/NL80211 и `epoll`).
 

@@ -1,5 +1,5 @@
 # OpenWrt 19.07.10 package Makefile for ZerBea/hcxdumptool (mips_24kc)
-# Поддерживает профили 4/32 (минимальный, только libc) и 8/64 (опционально +libpcap1 и STATUSOUT)
+# Поддерживает профили 4/32 (минимальный, только libc) и 8/64 (опционально +libpcap и STATUSOUT)
 # Параметры передаются через окружение или make-переменные:
 #   HCX_VERSION=6.2.7 HCX_RELEASE=1 HCX_WITH_LIBPCAP=0 HCX_DISABLE_STATUSOUT=1 HCX_INCLUDE_WRAPPER=1
 
@@ -29,10 +29,27 @@ PKG_BUILD_PARALLEL:=1
 
 include $(INCLUDE_DIR)/package.mk
 
+# Все условные выражения (ifeq/else/endif) строго ВНЕ define..endef,
+# иначе GNU Make передаёт их буквально в /bin/sh (syntax error -> exit code 2).
+
 ifeq ($(HCX_WITH_LIBPCAP),1)
-  HCX_DEPENDS:=+libpcap1
+  HCX_DEPENDS:=+libpcap
+  HCX_PCAP_PREPARE_CMD:=true
 else
   HCX_DEPENDS:=
+  HCX_PCAP_PREPARE_CMD:=$(SED) 's/-lpcap//g' $(PKG_BUILD_DIR)/Makefile
+endif
+
+ifeq ($(HCX_DISABLE_STATUSOUT),1)
+  HCX_STATUSOUT_PREPARE_CMD:=$(SED) 's/-DSTATUSOUT//g' $(PKG_BUILD_DIR)/Makefile
+else
+  HCX_STATUSOUT_PREPARE_CMD:=true
+endif
+
+ifeq ($(HCX_INCLUDE_WRAPPER),1)
+  HCX_INSTALL_WRAPPER_CMD:=$(INSTALL_BIN) ./files/hcx-capture.sh $(1)/usr/bin/hcx-capture
+else
+  HCX_INSTALL_WRAPPER_CMD:=true
 endif
 
 ifeq ($(HCX_STRIP_OPT),1)
@@ -68,26 +85,23 @@ endef
 
 define Build/Prepare
 	$(call Build/Prepare/Default)
-ifeq ($(HCX_DISABLE_STATUSOUT),1)
-	$(SED) 's/-DSTATUSOUT//g' $(PKG_BUILD_DIR)/Makefile
-endif
-ifeq ($(HCX_WITH_LIBPCAP),0)
-	$(SED) 's/-lpcap//g' $(PKG_BUILD_DIR)/Makefile
-endif
+	$(HCX_STATUSOUT_PREPARE_CMD)
+	$(HCX_PCAP_PREPARE_CMD)
 endef
 
-MAKE_FLAGS += \
-	CC="$(TARGET_CC)" \
-	CFLAGS="$(TARGET_CFLAGS) $(HCX_OPT_FLAG) $(HCX_GC_CFLAGS) -std=gnu99 -Wall" \
-	LDFLAGS="$(TARGET_LDFLAGS) $(HCX_GC_LDFLAGS) $(HCX_STRIP_LDFLAG)" \
-	PREFIX=/usr
+define Build/Compile
+	$(MAKE) -C $(PKG_BUILD_DIR) \
+		CC="$(TARGET_CC)" \
+		CFLAGS="$(TARGET_CFLAGS) $(HCX_OPT_FLAG) $(HCX_GC_CFLAGS) -std=gnu99 -Wall" \
+		LDFLAGS="$(TARGET_LDFLAGS) $(HCX_GC_LDFLAGS) $(HCX_STRIP_LDFLAG)" \
+		PREFIX=/usr \
+		hcxdumptool
+endef
 
 define Package/hcxdumptool/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/hcxdumptool $(1)/usr/bin/hcxdumptool
-ifeq ($(HCX_INCLUDE_WRAPPER),1)
-	$(INSTALL_BIN) ./files/hcx-capture.sh $(1)/usr/bin/hcx-capture
-endif
+	$(HCX_INSTALL_WRAPPER_CMD)
 endef
 
 $(eval $(call BuildPackage,hcxdumptool))

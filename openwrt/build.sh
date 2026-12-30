@@ -37,6 +37,8 @@ DISABLE_STATUSOUT="${DISABLE_STATUSOUT:-$([ "$PROFILE" = "4-32" ] && echo 1 || e
 INCLUDE_WRAPPER="${INCLUDE_WRAPPER:-1}"
 ARTIFACT_LABEL="${ARTIFACT_LABEL:-${PROFILE}-${OWRT_TARGET}-${OWRT_SUBTARGET}}"
 
+export FORCE_UNSAFE_CONFIGURE=1
+
 SDK_ARCHIVE="openwrt-sdk-${OPENWRT_VER}-${OWRT_TARGET}-${OWRT_SUBTARGET}_gcc-7.5.0_musl.Linux-x86_64.tar.xz"
 SDK_URL="https://downloads.openwrt.org/releases/${OPENWRT_VER}/targets/${OWRT_TARGET}/${OWRT_SUBTARGET}/${SDK_ARCHIVE}"
 
@@ -55,13 +57,27 @@ echo "    hcxdumptool: ${HCX_VERSION}-${PKG_RELEASE}"
 echo "    Профиль: ${PROFILE} | libpcap=${WITH_LIBPCAP} | disable_statusout=${DISABLE_STATUSOUT} | wrapper=${INCLUDE_WRAPPER}"
 
 echo "==> [1/5] Проверка утилит..."
-for cmd in curl tar xz make gcc g++ python3 file sha256sum; do
+for cmd in curl tar xz make gcc g++ python3 file sha256sum wget patch diff awk; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "Ошибка: не найдена утилита '$cmd'."
-    echo "Для Debian/Ubuntu: sudo apt-get update && sudo apt-get install -y build-essential libncurses5-dev gawk git libssl-dev gettext zlib1g-dev swig unzip time rsync python3 curl xz-utils file"
+    echo "Для Debian/Ubuntu: sudo apt-get update && sudo apt-get install -y build-essential libncurses5-dev gawk git libssl-dev gettext zlib1g-dev swig unzip time rsync python3 python3-distutils curl wget xz-utils file patch diffutils flex bison"
     exit 1
   fi
 done
+
+# OpenWrt 19.07 prereq-build.mk ищет бинарник python (желательно python2.7, иначе python3)
+if ! command -v python >/dev/null 2>&1; then
+  BIN_SHIM="$WORK_DIR/bin-shim"
+  mkdir -p "$BIN_SHIM"
+  if command -v python2.7 >/dev/null 2>&1; then
+    ln -sf "$(command -v python2.7)" "$BIN_SHIM/python"
+    echo "    Используется python -> python2.7"
+  else
+    ln -sf "$(command -v python3)" "$BIN_SHIM/python"
+    echo "    Предупреждение: python2.7 не найден, используется python -> python3"
+  fi
+  export PATH="$BIN_SHIM:$PATH"
+fi
 
 cd "$WORK_DIR"
 ACTIVE_ARCHIVE="$SDK_ARCHIVE"
@@ -103,27 +119,29 @@ PKG_DIR="package/network/utils/hcxdumptool"
 rm -rf "$PKG_DIR"
 mkdir -p "$PKG_DIR"
 cp "$SCRIPT_DIR/Makefile" "$PKG_DIR/Makefile"
-if [ "$INCLUDE_WRAPPER" = "1" ]; then
+if [ "$INCLUDE_WRAPPER" = "1" ] && [ -f "$SCRIPT_DIR/hcx-capture.sh" ]; then
   mkdir -p "$PKG_DIR/files"
   cp "$SCRIPT_DIR/hcx-capture.sh" "$PKG_DIR/files/hcx-capture.sh"
   chmod +x "$PKG_DIR/files/hcx-capture.sh"
 fi
 
-echo "==> [4/5] Компиляция hcxdumptool ${HCX_VERSION}-${PKG_RELEASE}..."
+echo "==> [4/5] Конфигурация SDK и компиляция hcxdumptool ${HCX_VERSION}-${PKG_RELEASE}..."
 make defconfig
-make package/hcxdumptool/clean || true
+make package/hcxdumptool/clean V=s || true
+# Собираем с -j1 и V=s, чтобы любая ошибка компилятора была сразу видна в логе CI
 make package/hcxdumptool/compile \
   HCX_VERSION="$HCX_VERSION" \
   HCX_RELEASE="$PKG_RELEASE" \
   HCX_WITH_LIBPCAP="$WITH_LIBPCAP" \
   HCX_DISABLE_STATUSOUT="$DISABLE_STATUSOUT" \
   HCX_INCLUDE_WRAPPER="$INCLUDE_WRAPPER" \
-  V=s -j"$(nproc)"
+  V=s -j1
 
 echo "==> [5/5] Проверка бинарника и сохранение .ipk..."
 IPK_PATH="$(find bin/packages -name 'hcxdumptool_*.ipk' | head -n1)"
 if [ -z "$IPK_PATH" ]; then
   echo "Ошибка: .ipk пакет не найден в bin/packages"
+  find bin/packages -maxdepth 4 || true
   exit 1
 fi
 

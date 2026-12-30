@@ -72,7 +72,7 @@ export function MemoryBudgetPanel({ config, budget }: MemoryBudgetPanelProps) {
             </p>
             <p className="mt-1 text-xs leading-relaxed text-slate-700">
               {budget.flashStatus === 'overflow'
-                ? 'Отключите libpcap1 и STATUSOUT, включите -Os и strip, либо перейдите на профиль 8/64 МБ.'
+                ? 'Отключите libpcap и STATUSOUT, включите -Os и strip, либо перейдите на профиль 8/64 МБ.'
                 : budget.flashStatus === 'tight'
                 ? 'Рекомендуется оставить ≥ 90 КБ свободными в /overlay для конфигов UCI и пароля root.'
                 : profile.recommendation}
@@ -158,7 +158,7 @@ export function MemoryBudgetPanel({ config, budget }: MemoryBudgetPanelProps) {
           <div className="flex items-center justify-between py-2.5">
             <span className="text-slate-600">Зависимости (runtime)</span>
             <span className="font-mono text-xs font-medium text-slate-900 tabular-nums">
-              {config.includeBpfLibpcap ? 'libc, libpcap1 (+120 КБ)' : 'только libc'}
+              {config.includeBpfLibpcap ? 'libc, libpcap (+120 КБ)' : 'только libc'}
             </span>
           </div>
           <div className="flex items-center justify-between py-2.5">

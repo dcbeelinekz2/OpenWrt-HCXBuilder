@@ -35,7 +35,7 @@ export function InstallAndMatrix({ config }: InstallAndMatrixProps) {
     {
       id: 'build-local',
       title: '2. Или собрать локально (Linux / WSL2 / Docker)',
-      note: 'Флаг PROFILE переключает профиль между минимальным 4/32 и полным 8/64 (+libpcap1).',
+      note: 'Флаг PROFILE переключает профиль между минимальным 4/32 и полным 8/64 (+libpcap).',
       command: `chmod +x openwrt/build.sh${config.includeCaptureWrapper ? ' openwrt/hcx-capture.sh' : ''}\nPROFILE=${config.flashProfile} OWRT_TARGET=${target.target} HCX_VERSION=${config.version} ./openwrt/build.sh`,
     },
     {

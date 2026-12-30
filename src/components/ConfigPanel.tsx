@@ -251,7 +251,7 @@ export function ConfigPanel({ config, onChange }: ConfigPanelProps) {
               />
               <span className="text-sm leading-snug">
                 <span className="block font-medium text-slate-900">
-                  BPF-компилятор (+libpcap1)
+                  BPF-компилятор (+libpcap)
                 </span>
                 <span className="mt-0.5 block text-xs text-slate-500">
                   Добавляет ~120 КБ к расходу Flash

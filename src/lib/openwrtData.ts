@@ -379,7 +379,7 @@ export function calculateMemoryBudget(config: BuildConfig): MemoryBudget {
     Math.round(binaryInstalledKB * version.ipkCompressionRatio)
   );
   const wrapperKB = config.includeCaptureWrapper ? 4 : 0;
-  // OpenWrt 19.07 libpcap1 mips_24kc .ipk is ~100 kB compressed, ~185 kB installed
+  // OpenWrt 19.07 libpcap mips_24kc .ipk is ~100 kB compressed, ~185 kB installed
   const libpcapFlashKB = config.includeBpfLibpcap ? 120 : 0;
 
   // JFFS2 overlay stores compressed blocks (~0.55x of raw ELF, so we approximate using .ipk size + overhead)

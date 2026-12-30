@@ -8,9 +8,10 @@ FROM debian:bullseye-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential ca-certificates curl file gawk gettext git \
-    libncurses5-dev libssl-dev python3 rsync swig time unzip \
-    xz-utils zlib1g-dev \
+    bison build-essential ca-certificates curl diffutils file flex gawk \
+    gettext git libncurses5-dev libssl-dev patch python3 python3-distutils \
+    rsync swig time unzip wget xz-utils zlib1g-dev \
+ && (apt-get install -y --no-install-recommends python2.7 || true) \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /builder

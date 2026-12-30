@@ -68,10 +68,27 @@ export function generateMakefile(config: BuildConfig): string {
     '',
     'include $(INCLUDE_DIR)/package.mk',
     '',
+    '# Все условные выражения (ifeq/else/endif) строго ВНЕ define..endef,',
+    '# иначе GNU Make передаёт их буквально в /bin/sh (syntax error -> exit code 2).',
+    '',
     'ifeq ($(HCX_WITH_LIBPCAP),1)',
-    '  HCX_DEPENDS:=+libpcap1',
+    '  HCX_DEPENDS:=+libpcap',
+    '  HCX_PCAP_PREPARE_CMD:=true',
     'else',
     '  HCX_DEPENDS:=',
+    "  HCX_PCAP_PREPARE_CMD:=$(SED) 's/-lpcap//g' $(PKG_BUILD_DIR)/Makefile",
+    'endif',
+    '',
+    'ifeq ($(HCX_DISABLE_STATUSOUT),1)',
+    "  HCX_STATUSOUT_PREPARE_CMD:=$(SED) 's/-DSTATUSOUT//g' $(PKG_BUILD_DIR)/Makefile",
+    'else',
+    '  HCX_STATUSOUT_PREPARE_CMD:=true',
+    'endif',
+    '',
+    'ifeq ($(HCX_INCLUDE_WRAPPER),1)',
+    '  HCX_INSTALL_WRAPPER_CMD:=$(INSTALL_BIN) ./files/hcx-capture.sh $(1)/usr/bin/hcx-capture',
+    'else',
+    '  HCX_INSTALL_WRAPPER_CMD:=true',
     'endif',
     '',
     'ifeq ($(HCX_STRIP_OPT),1)',
@@ -107,26 +124,23 @@ export function generateMakefile(config: BuildConfig): string {
     '',
     'define Build/Prepare',
     '\t$(call Build/Prepare/Default)',
-    'ifeq ($(HCX_DISABLE_STATUSOUT),1)',
-    "\t$(SED) 's/-DSTATUSOUT//g' $(PKG_BUILD_DIR)/Makefile",
-    'endif',
-    'ifeq ($(HCX_WITH_LIBPCAP),0)',
-    "\t$(SED) 's/-lpcap//g' $(PKG_BUILD_DIR)/Makefile",
-    'endif',
+    '\t$(HCX_STATUSOUT_PREPARE_CMD)',
+    '\t$(HCX_PCAP_PREPARE_CMD)',
     'endef',
     '',
-    'MAKE_FLAGS += \\',
-    '\tCC="$(TARGET_CC)" \\',
-    '\tCFLAGS="$(TARGET_CFLAGS) $(HCX_OPT_FLAG) $(HCX_GC_CFLAGS) -std=gnu99 -Wall" \\',
-    '\tLDFLAGS="$(TARGET_LDFLAGS) $(HCX_GC_LDFLAGS) $(HCX_STRIP_LDFLAG)" \\',
-    '\tPREFIX=/usr',
+    'define Build/Compile',
+    '\t$(MAKE) -C $(PKG_BUILD_DIR) \\',
+    '\t\tCC="$(TARGET_CC)" \\',
+    '\t\tCFLAGS="$(TARGET_CFLAGS) $(HCX_OPT_FLAG) $(HCX_GC_CFLAGS) -std=gnu99 -Wall" \\',
+    '\t\tLDFLAGS="$(TARGET_LDFLAGS) $(HCX_GC_LDFLAGS) $(HCX_STRIP_LDFLAG)" \\',
+    '\t\tPREFIX=/usr \\',
+    '\t\thcxdumptool',
+    'endef',
     '',
     'define Package/hcxdumptool/install',
     '\t$(INSTALL_DIR) $(1)/usr/bin',
     '\t$(INSTALL_BIN) $(PKG_BUILD_DIR)/hcxdumptool $(1)/usr/bin/hcxdumptool',
-    'ifeq ($(HCX_INCLUDE_WRAPPER),1)',
-    '\t$(INSTALL_BIN) ./files/hcx-capture.sh $(1)/usr/bin/hcx-capture',
-    'endif',
+    '\t$(HCX_INSTALL_WRAPPER_CMD)',
     'endef',
     '',
     '$(eval $(call BuildPackage,hcxdumptool))',
@@ -231,6 +245,8 @@ DISABLE_STATUSOUT="\${DISABLE_STATUSOUT:-${disableStatusOut}}"
 INCLUDE_WRAPPER="\${INCLUDE_WRAPPER:-${includeWrapper}}"
 ARTIFACT_LABEL="\${ARTIFACT_LABEL:-\${PROFILE}-\${OWRT_TARGET}-\${OWRT_SUBTARGET}}"
 
+export FORCE_UNSAFE_CONFIGURE=1
+
 SDK_ARCHIVE="openwrt-sdk-\${OPENWRT_VER}-\${OWRT_TARGET}-\${OWRT_SUBTARGET}_gcc-7.5.0_musl.Linux-x86_64.tar.xz"
 SDK_URL="https://downloads.openwrt.org/releases/\${OPENWRT_VER}/targets/\${OWRT_TARGET}/\${OWRT_SUBTARGET}/\${SDK_ARCHIVE}"
 
@@ -243,13 +259,24 @@ mkdir -p "$WORK_DIR" "$OUT_DIR"
 
 echo "==> Конфигурация: OpenWrt \${OPENWRT_VER} (\${OWRT_TARGET}/\${OWRT_SUBTARGET}), hcxdumptool \${HCX_VERSION}-\${PKG_RELEASE}, профиль \${PROFILE}"
 
-for cmd in curl tar xz make gcc g++ python3 file sha256sum; do
+for cmd in curl tar xz make gcc g++ python3 file sha256sum wget patch diff awk; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "Ошибка: не найдена утилита '$cmd'."
-    echo "Debian/Ubuntu: sudo apt-get update && sudo apt-get install -y build-essential libncurses5-dev gawk git libssl-dev gettext zlib1g-dev swig unzip time rsync python3 curl xz-utils file"
+    echo "Debian/Ubuntu: sudo apt-get update && sudo apt-get install -y build-essential libncurses5-dev gawk git libssl-dev gettext zlib1g-dev swig unzip time rsync python3 python3-distutils curl wget xz-utils file patch diffutils flex bison"
     exit 1
   fi
 done
+
+if ! command -v python >/dev/null 2>&1; then
+  BIN_SHIM="$WORK_DIR/bin-shim"
+  mkdir -p "$BIN_SHIM"
+  if command -v python2.7 >/dev/null 2>&1; then
+    ln -sf "$(command -v python2.7)" "$BIN_SHIM/python"
+  else
+    ln -sf "$(command -v python3)" "$BIN_SHIM/python"
+  fi
+  export PATH="$BIN_SHIM:$PATH"
+fi
 
 cd "$WORK_DIR"
 ACTIVE_ARCHIVE="$SDK_ARCHIVE"
@@ -291,7 +318,7 @@ make package/hcxdumptool/compile \\
   HCX_WITH_LIBPCAP="$WITH_LIBPCAP" \\
   HCX_DISABLE_STATUSOUT="$DISABLE_STATUSOUT" \\
   HCX_INCLUDE_WRAPPER="$INCLUDE_WRAPPER" \\
-  V=s -j"$(nproc)"
+  V=s -j1
 
 IPK_PATH="$(find bin/packages -name 'hcxdumptool_*.ipk' | head -n1)"
 if [ -z "$IPK_PATH" ]; then
@@ -323,9 +350,10 @@ FROM debian:bullseye-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \\
-    build-essential ca-certificates curl file gawk gettext git \\
-    libncurses5-dev libssl-dev python3 rsync swig time unzip \\
-    xz-utils zlib1g-dev \\
+    bison build-essential ca-certificates curl diffutils file flex gawk \\
+    gettext git libncurses5-dev libssl-dev patch python3 python3-distutils \\
+    rsync swig time unzip wget xz-utils zlib1g-dev \\
+ && (apt-get install -y --no-install-recommends python2.7 || true) \\
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /builder
@@ -459,18 +487,21 @@ jobs:
       ARTIFACT_LABEL: \${{ matrix.label }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Install OpenWrt SDK build dependencies
+      - name: Install OpenWrt ${OPENWRT_VERSION} SDK build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \\
-            build-essential libncurses5-dev gawk git libssl-dev \\
-            gettext zlib1g-dev swig unzip time rsync python3 \\
-            curl xz-utils file
+            build-essential bison flex gawk gettext git \\
+            libncurses5-dev libssl-dev zlib1g-dev swig unzip \\
+            time rsync python3 python3-distutils curl wget \\
+            xz-utils file patch diffutils ca-certificates \\
+            gcc-multilib g++-multilib
+          sudo apt-get install -y --no-install-recommends python2.7 || true
 
       - name: Cache OpenWrt ${OPENWRT_VERSION} SDK archive
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: openwrt/work/*.tar.xz
           key: openwrt-sdk-${OPENWRT_VERSION}-\${{ matrix.target }}-\${{ matrix.subtarget }}
@@ -490,7 +521,7 @@ jobs:
           sha256sum -c ./*.sha256
 
       - name: Upload .ipk artifact (\${{ matrix.label }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: hcxdumptool-\${{ needs.prepare-matrix.outputs.hcx_version }}-\${{ matrix.label }}-mips_24kc
           path: openwrt/out/*
@@ -505,7 +536,7 @@ jobs:
       contents: write
     steps:
       - name: Download all compiled artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           path: dist-ipk
           merge-multiple: true
