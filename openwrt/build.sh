@@ -99,15 +99,17 @@ else
   echo "==> [2/5] Используется кешированный SDK: ${ACTIVE_ARCHIVE}"
 fi
 
-SDK_TOP="$(tar -tf "$ACTIVE_ARCHIVE" | head -n1 | cut -d/ -f1)"
-if [ ! -d "$SDK_TOP" ]; then
+SDK_DIR="$WORK_DIR/sdk-${OWRT_TARGET}-${OWRT_SUBTARGET}"
+if [ ! -f "$SDK_DIR/rules.mk" ]; then
   echo "==> [3/5] Распаковка ${ACTIVE_ARCHIVE}..."
-  tar -xf "$ACTIVE_ARCHIVE"
+  rm -rf "$SDK_DIR"
+  mkdir -p "$SDK_DIR"
+  tar -xf "$ACTIVE_ARCHIVE" --strip-components=1 -C "$SDK_DIR"
 else
-  echo "==> [3/5] SDK уже распакован: ${SDK_TOP}"
+  echo "==> [3/5] SDK уже распакован: ${SDK_DIR}"
 fi
 
-cd "$WORK_DIR/$SDK_TOP"
+cd "$SDK_DIR"
 
 if [ "$WITH_LIBPCAP" = "1" ]; then
   echo "==> Подключение feed 'base' и установка libpcap..."
@@ -138,14 +140,14 @@ make package/hcxdumptool/compile \
   V=s -j1
 
 echo "==> [5/5] Проверка бинарника и сохранение .ipk..."
-IPK_PATH="$(find bin/packages -name 'hcxdumptool_*.ipk' | head -n1)"
+IPK_PATH="$(find bin/packages -name 'hcxdumptool_*.ipk' -print -quit)"
 if [ -z "$IPK_PATH" ]; then
   echo "Ошибка: .ipk пакет не найден в bin/packages"
   find bin/packages -maxdepth 4 || true
   exit 1
 fi
 
-BUILT_BIN="$(find build_dir -path '*/hcxdumptool-*/hcxdumptool' -type f | head -n1 || true)"
+BUILT_BIN="$(find build_dir -path '*/hcxdumptool-*/hcxdumptool' -type f -print -quit || true)"
 if [ -n "$BUILT_BIN" ]; then
   echo "ELF: $(file "$BUILT_BIN")"
 fi

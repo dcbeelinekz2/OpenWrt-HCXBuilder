@@ -292,10 +292,13 @@ if [ ! -f "$ACTIVE_ARCHIVE" ]; then
   fi
 fi
 
-SDK_TOP="$(tar -tf "$ACTIVE_ARCHIVE" | head -n1 | cut -d/ -f1)"
-[ ! -d "$SDK_TOP" ] && tar -xf "$ACTIVE_ARCHIVE"
+SDK_DIR="$WORK_DIR/sdk-\${OWRT_TARGET}-\${OWRT_SUBTARGET}"
+if [ ! -f "$SDK_DIR/rules.mk" ]; then
+  rm -rf "$SDK_DIR" && mkdir -p "$SDK_DIR"
+  tar -xf "$ACTIVE_ARCHIVE" --strip-components=1 -C "$SDK_DIR"
+fi
 
-cd "$WORK_DIR/$SDK_TOP"
+cd "$SDK_DIR"
 if [ "$WITH_LIBPCAP" = "1" ]; then
   ./scripts/feeds update base
   ./scripts/feeds install libpcap
@@ -320,13 +323,13 @@ make package/hcxdumptool/compile \\
   HCX_INCLUDE_WRAPPER="$INCLUDE_WRAPPER" \\
   V=s -j1
 
-IPK_PATH="$(find bin/packages -name 'hcxdumptool_*.ipk' | head -n1)"
+IPK_PATH="$(find bin/packages -name 'hcxdumptool_*.ipk' -print -quit)"
 if [ -z "$IPK_PATH" ]; then
   echo "Ошибка: .ipk пакет не найден"
   exit 1
 fi
 
-BUILT_BIN="$(find build_dir -path '*/hcxdumptool-*/hcxdumptool' -type f | head -n1 || true)"
+BUILT_BIN="$(find build_dir -path '*/hcxdumptool-*/hcxdumptool' -type f -print -quit || true)"
 [ -n "$BUILT_BIN" ] && echo "ELF: $(file "$BUILT_BIN")"
 
 OUT_NAME="hcxdumptool_\${HCX_VERSION}-\${PKG_RELEASE}_\${ARTIFACT_LABEL}_mips_24kc.ipk"
