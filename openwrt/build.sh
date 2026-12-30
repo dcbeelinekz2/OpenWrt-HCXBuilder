@@ -111,46 +111,27 @@ fi
 
 cd "$SDK_DIR"
 
-echo "==> Подключение ветки OpenWrt 19.07 feed 'packages'..."
-if [ -f feeds.conf.default ]; then
-  cp feeds.conf.default feeds.conf
+echo "==> Подготовка core-package libopenssl из OpenWrt 19.07..."
+OPENWRT_SRC="$WORK_DIR/openwrt-19.07-src"
+if [ ! -f "$OPENWRT_SRC/package/libs/openssl/Makefile" ]; then
+  rm -rf "$OPENWRT_SRC"
+  git clone --depth 1 --filter=blob:none --sparse \
+    --branch openwrt-19.07 \
+    https://github.com/openwrt/openwrt.git "$OPENWRT_SRC"
+  git -C "$OPENWRT_SRC" sparse-checkout set package/libs/openssl
 fi
-sed -i '/^src-git packages /c\src-git packages https://github.com/openwrt/packages.git;openwrt-19.07' feeds.conf
-./scripts/feeds update packages
-echo "==> Установка libopenssl..."
-./scripts/feeds install openssl
-if [ "$WITH_LIBPCAP" = "1" ]; then
-  echo "==> Подключение feed 'packages' и установка libpcap..."
-  ./scripts/feeds install libpcap
-fi
-
-touch .config
-sed -i '/^CONFIG_PACKAGE_libopenssl=/d' .config
-echo 'CONFIG_PACKAGE_libopenssl=m' >> .config
-if [ "$WITH_LIBPCAP" = "1" ]; then
-  sed -i '/^CONFIG_PACKAGE_libpcap=/d' .config
-  echo 'CONFIG_PACKAGE_libpcap=m' >> .config
-fi
-
-OPENSSL_MAKEFILE="$(grep -rl 'Package/libopenssl' package/feeds/packages --include=Makefile | head -n1 || true)"
-if [ -z "$OPENSSL_MAKEFILE" ]; then
-  echo "Ошибка: пакет libopenssl не найден после установки feed 'packages'"
-  find package/feeds/packages -maxdepth 4 -type f -name Makefile | sort | grep -E '(openssl|pcap)' || true
-  exit 1
-fi
-OPENSSL_PKG_DIR="$(dirname "$OPENSSL_MAKEFILE")"
-echo "==> Сборка libopenssl: ${OPENSSL_PKG_DIR}"
-make "${OPENSSL_PKG_DIR}/compile" V=s -j1
+mkdir -p "$SDK_DIR/package/libs"
+rm -rf "$SDK_DIR/package/libs/openssl"
+cp -a "$OPENWRT_SRC/package/libs/openssl" "$SDK_DIR/package/libs/openssl"
 
 if [ "$WITH_LIBPCAP" = "1" ]; then
-  PCAP_MAKEFILE="$(grep -rl 'Package/libpcap' package/feeds/packages --include=Makefile | head -n1 || true)"
-  if [ -z "$PCAP_MAKEFILE" ]; then
-    echo "Ошибка: пакет libpcap не найден после установки feed 'packages'"
-    exit 1
+  echo "==> Подключение ветки OpenWrt 19.07 feed 'packages'..."
+  if [ -f feeds.conf.default ]; then
+    cp feeds.conf.default feeds.conf
   fi
-  PCAP_PKG_DIR="$(dirname "$PCAP_MAKEFILE")"
-  echo "==> Сборка libpcap: ${PCAP_PKG_DIR}"
-  make "${PCAP_PKG_DIR}/compile" V=s -j1
+  sed -i '/^src-git packages /c\src-git packages https://github.com/openwrt/packages.git;openwrt-19.07' feeds.conf
+  ./scripts/feeds update packages
+  ./scripts/feeds install libpcap
 fi
 
 PKG_DIR="package/network/utils/hcxdumptool"
@@ -165,6 +146,7 @@ fi
 
 echo "==> [4/5] Конфигурация SDK и компиляция hcxdumptool ${HCX_VERSION}-${PKG_RELEASE}..."
 make defconfig
+make package/libs/openssl/compile V=s -j1
 make package/hcxdumptool/clean V=s || true
 # Собираем с -j1 и V=s, чтобы любая ошибка компилятора была сразу видна в логе CI
 make package/hcxdumptool/compile \
