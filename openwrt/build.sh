@@ -129,6 +129,7 @@ fi
 
 echo "==> [4/5] Конфигурация SDK и компиляция hcxdumptool ${HCX_VERSION}-${PKG_RELEASE}..."
 make defconfig
+make package/libs/openssl/compile V=s -j1
 make package/hcxdumptool/clean V=s || true
 # Собираем с -j1 и V=s, чтобы любая ошибка компилятора была сразу видна в логе CI
 make package/hcxdumptool/compile \
