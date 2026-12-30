@@ -111,8 +111,13 @@ fi
 
 cd "$SDK_DIR"
 
-echo "==> Подключение feed 'packages' и установка libopenssl..."
+echo "==> Подключение ветки OpenWrt 19.07 feed 'packages'..."
+if [ -f feeds.conf.default ]; then
+  cp feeds.conf.default feeds.conf
+fi
+sed -i '/^src-git packages /c\src-git packages https://github.com/openwrt/packages.git;openwrt-19.07' feeds.conf
 ./scripts/feeds update packages
+echo "==> Установка libopenssl..."
 ./scripts/feeds install libopenssl
 if [ "$WITH_LIBPCAP" = "1" ]; then
   echo "==> Подключение feed 'packages' и установка libpcap..."
