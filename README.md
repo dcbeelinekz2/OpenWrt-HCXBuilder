@@ -10,8 +10,8 @@
 
 | Профиль | Цель OpenWrt 19.07.10 | Флаги | Зависимости | Для чего |
 | :--- | :--- | :--- | :--- | :--- |
-| **4/32 МБ (minimal)** | `ar71xx/tiny`, `ath79/tiny` | `-Os -s --gc-sections`, без `STATUSOUT` | только `libc` | Штатный TL-WR740N без LuCI (~250 КБ свободно в `/overlay`) |
-| **8/64 МБ (full)** | `ar71xx/generic`, `ath79/generic` | `-Os -s --gc-sections`, со `STATUSOUT` | `libc`, `+libpcap` | Модифицированные роутеры с 8 МБ Flash / 64 МБ RAM и поддержкой BPF |
+| **4/32 МБ (minimal)** | `ar71xx/tiny`, `ath79/tiny` | `-Os -s --gc-sections`, без `STATUSOUT` | `libc`, `libopenssl` | Штатный TL-WR740N без LuCI (~250 КБ свободно в `/overlay`) |
+| **8/64 МБ (full)** | `ar71xx/generic`, `ath79/generic` | `-Os -s --gc-sections`, со `STATUSOUT` | `libc`, `libopenssl`, `libpcap` | Модифицированные роутеры с 8 МБ Flash / 64 МБ RAM и поддержкой BPF |
 
 По умолчанию используется **`hcxdumptool 6.2.7`** — последняя зрелая версия ветки 6.2, совместимая с ядром Linux 4.14 (ветка 6.3+ перешла на RTNETLINK/NL80211 и `epoll`).
 
@@ -46,6 +46,23 @@ git push origin v6.2.7-1
 
 Workflow соберёт **4 пакета** (`4-32` и `8-64` для `ar71xx` и `ath79`), сформирует общий `SHA256SUMS` и автоматически создаст GitHub Release со всеми `.ipk`.
 
+Поддерживаемые релизы:
+
+| hcxdumptool | Тег релиза |
+| :--- | :--- |
+| `6.2.7` | `v6.2.7-1` |
+| `6.1.5` | `v6.1.5-1` |
+| `6.0.5` | `v6.0.5-1` |
+
+Каждый релиз содержит четыре `.ipk` для `mips_24kc`:
+
+- `4-32-ar71xx-tiny`
+- `8-64-ar71xx-generic`
+- `4-32-ath79-tiny`
+- `8-64-ath79-generic`
+
+В релизе также публикуется общий файл `SHA256SUMS`.
+
 ## Локальная сборка (Linux / WSL2)
 
 ```bash
@@ -79,8 +96,12 @@ ssh root@192.168.1.1 "df -h /overlay /tmp && opkg install /tmp/hcxdumptool_6.2.7
 
 ## Запуск захвата (без aircrack-ng)
 
+Обёртка `hcx-capture` в стандартных релизах не включается в `.ipk`. Для ручного запуска можно скопировать скрипт на роутер:
+
 ```bash
-hcx-capture wlan0 /tmp/capture.pcapng
+scp -O openwrt/hcx-capture.sh root@192.168.1.1:/usr/bin/hcx-capture
+ssh root@192.168.1.1 "chmod 0755 /usr/bin/hcx-capture"
+ssh root@192.168.1.1 "hcx-capture wlan0 /tmp/capture.pcapng"
 ```
 
 Скрипт `hcx-capture` автоматически определяет объём RAM (32 МБ или 64 МБ), переводит `wlan0` в monitor mode через встроенный `iw` и останавливает запись до переполнения `/tmp`.
