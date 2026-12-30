@@ -111,11 +111,9 @@ fi
 
 cd "$SDK_DIR"
 
-echo "==> Подключение feed 'base' и установка зависимостей..."
-./scripts/feeds update base
-./scripts/feeds install libopenssl
 if [ "$WITH_LIBPCAP" = "1" ]; then
-  echo "==> Установка libpcap..."
+  echo "==> Подключение feed 'packages' и установка libpcap..."
+  ./scripts/feeds update packages
   ./scripts/feeds install libpcap
 fi
 
