@@ -127,6 +127,27 @@ if [ "$WITH_LIBPCAP" = "1" ]; then
   echo 'CONFIG_PACKAGE_libpcap=m' >> .config
 fi
 
+OPENSSL_MAKEFILE="$(grep -rl 'Package/libopenssl' package/feeds/packages --include=Makefile | head -n1 || true)"
+if [ -z "$OPENSSL_MAKEFILE" ]; then
+  echo "Ошибка: пакет libopenssl не найден после установки feed 'packages'"
+  find package/feeds/packages -maxdepth 4 -type f -name Makefile | sort | grep -E '(openssl|pcap)' || true
+  exit 1
+fi
+OPENSSL_PKG_DIR="$(dirname "$OPENSSL_MAKEFILE")"
+echo "==> Сборка libopenssl: ${OPENSSL_PKG_DIR}"
+make "${OPENSSL_PKG_DIR}/compile" V=s -j1
+
+if [ "$WITH_LIBPCAP" = "1" ]; then
+  PCAP_MAKEFILE="$(grep -rl 'Package/libpcap' package/feeds/packages --include=Makefile | head -n1 || true)"
+  if [ -z "$PCAP_MAKEFILE" ]; then
+    echo "Ошибка: пакет libpcap не найден после установки feed 'packages'"
+    exit 1
+  fi
+  PCAP_PKG_DIR="$(dirname "$PCAP_MAKEFILE")"
+  echo "==> Сборка libpcap: ${PCAP_PKG_DIR}"
+  make "${PCAP_PKG_DIR}/compile" V=s -j1
+fi
+
 PKG_DIR="package/network/utils/hcxdumptool"
 rm -rf "$PKG_DIR"
 mkdir -p "$PKG_DIR"
