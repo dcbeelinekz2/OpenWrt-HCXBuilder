@@ -18,7 +18,7 @@ export function ArtifactsWorkbench({
   isDownloading,
   lastBundleFormat,
 }: ArtifactsWorkbenchProps) {
-  const [activeId, setActiveId] = useState<GeneratedFile['id']>('makefile');
+  const [activeId, setActiveId] = useState<GeneratedFile['id']>('github-action');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const activeFile = files.find((f) => f.id === activeId) ?? files[0];

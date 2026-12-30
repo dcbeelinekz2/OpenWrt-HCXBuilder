@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+openwrt/work/
+openwrt/out/
+dist-ipk/
+*.ipk
+*.tar.xz
+*.sha256
+

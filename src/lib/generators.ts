@@ -9,11 +9,19 @@ import {
 } from './openwrtData';
 
 export interface GeneratedFile {
-  id: 'makefile' | 'build-sh' | 'dockerfile' | 'github-action' | 'wrapper' | 'readme';
+  id:
+    | 'github-action'
+    | 'makefile'
+    | 'build-sh'
+    | 'dockerfile'
+    | 'wrapper'
+    | 'gitignore'
+    | 'license'
+    | 'readme';
   filename: string;
   bundlePath: string;
   label: string;
-  language: 'makefile' | 'bash' | 'dockerfile' | 'yaml' | 'markdown';
+  language: 'makefile' | 'bash' | 'dockerfile' | 'yaml' | 'markdown' | 'text';
   mode: number;
   description: string;
   content: string;
@@ -22,32 +30,31 @@ export interface GeneratedFile {
 export function generateMakefile(config: BuildConfig): string {
   const target = TARGET_SPECS[config.target];
   const profile = FLASH_PROFILES[config.flashProfile];
-  const depends = config.includeBpfLibpcap ? 'DEPENDS:=+libpcap1' : 'DEPENDS:=';
-  const optFlag = config.stripAndOptimizeSize ? '-Os' : '-O2';
-  const gcCflags = config.staticSizeGc ? ' -ffunction-sections -fdata-sections' : '';
-  const gcLdflags = config.staticSizeGc ? ' -Wl,--gc-sections' : '';
-  const stripLdflags = config.stripAndOptimizeSize ? ' -s' : '';
-  const statusOutPatch = config.disableStatusOut
-    ? "\n\t$(SED) 's/-DSTATUSOUT//g' $(PKG_BUILD_DIR)/Makefile"
-    : '';
-  const bpfPatch = config.includeBpfLibpcap
-    ? ''
-    : "\n\t$(SED) 's/-lpcap//g' $(PKG_BUILD_DIR)/Makefile";
-  const wrapperInstall = config.includeCaptureWrapper
-    ? `\n\t$(INSTALL_BIN) ./files/hcx-capture.sh $(1)/usr/bin/hcx-capture`
-    : '';
+  const withLibpcap = config.includeBpfLibpcap ? '1' : '0';
+  const disableStatusOut = config.disableStatusOut ? '1' : '0';
+  const includeWrapper = config.includeCaptureWrapper ? '1' : '0';
+  const stripOpt = config.stripAndOptimizeSize ? '1' : '0';
+  const gcSections = config.staticSizeGc ? '1' : '0';
 
-  // Literal TAB characters are strictly required inside GNU Make recipes!
+  // Literal TAB characters are strictly required inside GNU Make recipes.
   const lines = [
-    `# OpenWrt ${OPENWRT_VERSION} (${target.target}/${target.subtarget}, ${target.arch})`,
-    `# Профиль: ${profile.label} | TP-Link TL-WR740N (${REVISION_SPECS[config.revision].label})`,
-    `# Поместите в package/network/utils/hcxdumptool/Makefile`,
+    `# OpenWrt ${OPENWRT_VERSION} package Makefile for ZerBea/hcxdumptool (${target.arch})`,
+    `# Профиль по умолчанию: ${profile.label} | TP-Link TL-WR740N (${REVISION_SPECS[config.revision].label})`,
+    '# Поддерживает переопределение переменных через make / build.sh / GitHub Actions.',
     '',
     'include $(TOPDIR)/rules.mk',
     '',
+    `HCX_VERSION ?= ${config.version}`,
+    `HCX_RELEASE ?= ${config.packageRelease}`,
+    `HCX_WITH_LIBPCAP ?= ${withLibpcap}`,
+    `HCX_DISABLE_STATUSOUT ?= ${disableStatusOut}`,
+    `HCX_INCLUDE_WRAPPER ?= ${includeWrapper}`,
+    `HCX_STRIP_OPT ?= ${stripOpt}`,
+    `HCX_GC_SECTIONS ?= ${gcSections}`,
+    '',
     'PKG_NAME:=hcxdumptool',
-    `PKG_VERSION:=${config.version}`,
-    `PKG_RELEASE:=${config.packageRelease}`,
+    'PKG_VERSION:=$(HCX_VERSION)',
+    'PKG_RELEASE:=$(HCX_RELEASE)',
     '',
     'PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz',
     'PKG_SOURCE_URL:=https://github.com/ZerBea/hcxdumptool/archive/refs/tags/$(PKG_VERSION).tar.gz?',
@@ -61,34 +68,65 @@ export function generateMakefile(config: BuildConfig): string {
     '',
     'include $(INCLUDE_DIR)/package.mk',
     '',
+    'ifeq ($(HCX_WITH_LIBPCAP),1)',
+    '  HCX_DEPENDS:=+libpcap1',
+    'else',
+    '  HCX_DEPENDS:=',
+    'endif',
+    '',
+    'ifeq ($(HCX_STRIP_OPT),1)',
+    '  HCX_OPT_FLAG:=-Os',
+    '  HCX_STRIP_LDFLAG:=-s',
+    'else',
+    '  HCX_OPT_FLAG:=-O2',
+    '  HCX_STRIP_LDFLAG:=',
+    'endif',
+    '',
+    'ifeq ($(HCX_GC_SECTIONS),1)',
+    '  HCX_GC_CFLAGS:=-ffunction-sections -fdata-sections',
+    '  HCX_GC_LDFLAGS:=-Wl,--gc-sections',
+    'else',
+    '  HCX_GC_CFLAGS:=',
+    '  HCX_GC_LDFLAGS:=',
+    'endif',
+    '',
     'define Package/hcxdumptool',
     '  SECTION:=net',
     '  CATEGORY:=Network',
     '  SUBMENU:=Wireless',
     '  TITLE:=Small tool to capture packets from wlan devices',
     '  URL:=https://github.com/ZerBea/hcxdumptool',
-    `  ${depends}`,
+    '  DEPENDS:=$(HCX_DEPENDS)',
     'endef',
     '',
     'define Package/hcxdumptool/description',
     '  Small tool to capture packets from wlan devices (PMKID and EAPOL).',
-    `  Built for OpenWrt ${OPENWRT_VERSION} (${target.arch}), profile ${config.flashProfile}.`,
-    '  No OpenSSL or zlib required on the router; convert pcapng on a PC with hcxpcapngtool.',
+    `  Built for OpenWrt ${OPENWRT_VERSION} (${target.arch}, Linux 4.14).`,
+    '  Supports both 4/32 and 8/64 TP-Link TL-WR740N class routers.',
     'endef',
     '',
     'define Build/Prepare',
-    '\t$(call Build/Prepare/Default)' + statusOutPatch + bpfPatch,
+    '\t$(call Build/Prepare/Default)',
+    'ifeq ($(HCX_DISABLE_STATUSOUT),1)',
+    "\t$(SED) 's/-DSTATUSOUT//g' $(PKG_BUILD_DIR)/Makefile",
+    'endif',
+    'ifeq ($(HCX_WITH_LIBPCAP),0)',
+    "\t$(SED) 's/-lpcap//g' $(PKG_BUILD_DIR)/Makefile",
+    'endif',
     'endef',
     '',
     'MAKE_FLAGS += \\',
     '\tCC="$(TARGET_CC)" \\',
-    `\tCFLAGS="$(TARGET_CFLAGS) ${optFlag}${gcCflags} -std=gnu99 -Wall" \\`,
-    `\tLDFLAGS="$(TARGET_LDFLAGS)${gcLdflags}${stripLdflags}" \\`,
+    '\tCFLAGS="$(TARGET_CFLAGS) $(HCX_OPT_FLAG) $(HCX_GC_CFLAGS) -std=gnu99 -Wall" \\',
+    '\tLDFLAGS="$(TARGET_LDFLAGS) $(HCX_GC_LDFLAGS) $(HCX_STRIP_LDFLAG)" \\',
     '\tPREFIX=/usr',
     '',
     'define Package/hcxdumptool/install',
     '\t$(INSTALL_DIR) $(1)/usr/bin',
-    '\t$(INSTALL_BIN) $(PKG_BUILD_DIR)/hcxdumptool $(1)/usr/bin/hcxdumptool' + wrapperInstall,
+    '\t$(INSTALL_BIN) $(PKG_BUILD_DIR)/hcxdumptool $(1)/usr/bin/hcxdumptool',
+    'ifeq ($(HCX_INCLUDE_WRAPPER),1)',
+    '\t$(INSTALL_BIN) ./files/hcx-capture.sh $(1)/usr/bin/hcx-capture',
+    'endif',
     'endef',
     '',
     '$(eval $(call BuildPackage,hcxdumptool))',
@@ -98,24 +136,30 @@ export function generateMakefile(config: BuildConfig): string {
   return lines.join('\n');
 }
 
-export function generateCaptureWrapper(config: BuildConfig): string {
-  const minFreeKB = config.flashProfile === '4-32' ? 1536 : 4096;
-  const maxCaptureKB = config.flashProfile === '4-32' ? 4096 : 20480;
-
+export function generateCaptureWrapper(): string {
   return `#!/bin/sh
-# Лёгкая обёртка захвата hcxdumptool для OpenWrt ${OPENWRT_VERSION} (${config.flashProfile})
+# Лёгкая обёртка захвата hcxdumptool для OpenWrt ${OPENWRT_VERSION} (mips_24kc: 4/32 и 8/64)
 # Не требует aircrack-ng / airmon-ng — использует встроенный iw.
-# Использование: hcx-capture [имя_интерфейса] [выходной_файл]
+# Использование: hcx-capture [имя_интерфейса] [выходной_файл] [макс_кб]
 
 IFACE="\${1:-wlan0}"
 MON_IF="mon0"
 OUT_FILE="\${2:-/tmp/capture.pcapng}"
-MIN_FREE_KB=${minFreeKB}
-MAX_SIZE_KB=${maxCaptureKB}
+
+TOTAL_MEM_KB=\$(awk '/MemTotal:/ {print \$2}' /proc/meminfo 2>/dev/null || echo 32768)
+if [ "\$TOTAL_MEM_KB" -lt 49152 ]; then
+  DEFAULT_MAX_KB=4096
+  MIN_FREE_KB=1536
+else
+  DEFAULT_MAX_KB=20480
+  MIN_FREE_KB=4096
+fi
+
+MAX_SIZE_KB="\${3:-\$DEFAULT_MAX_KB}"
 
 cleanup() {
-  echo "[hcx-capture] Остановка и возврат интерфейса..."
-  [ -n "\$HCX_PID" ] && kill "\$HCX_PID" 2>/dev/null
+  echo "[hcx-capture] Остановка захвата и удаление \${MON_IF}..."
+  [ -n "\${HCX_PID:-}" ] && kill "\$HCX_PID" 2>/dev/null || true
   iw dev "\$MON_IF" del 2>/dev/null || true
 }
 trap cleanup INT TERM EXIT
@@ -127,17 +171,17 @@ fi
 
 FREE_TMP_KB=\$(df -k /tmp | awk 'NR==2 {print \$4}')
 if [ "\$FREE_TMP_KB" -lt "\$MIN_FREE_KB" ]; then
-  echo "Ошибка: мало свободного места в /tmp (\${FREE_TMP_KB} КБ < \${MIN_FREE_KB} КБ)."
+  echo "Ошибка: мало места в /tmp (\${FREE_TMP_KB} КБ < \${MIN_FREE_KB} КБ)."
   exit 1
 fi
 
-echo "[hcx-capture] Перевод \$IFACE -> \$MON_IF (monitor mode)..."
+echo "[hcx-capture] Перевод \${IFACE} -> \${MON_IF} (monitor mode)..."
 iw dev "\$MON_IF" del 2>/dev/null || true
 iw dev "\$IFACE" interface add "\$MON_IF" type monitor || exit 1
 ip link set "\$IFACE" down 2>/dev/null || true
 ip link set "\$MON_IF" up || exit 1
 
-echo "[hcx-capture] Старт записи в \$OUT_FILE (лимит \${MAX_SIZE_KB} КБ)"
+echo "[hcx-capture] Запись в \${OUT_FILE} (лимит=\${MAX_SIZE_KB} КБ, минимум свободно=\${MIN_FREE_KB} КБ)"
 hcxdumptool -i "\$MON_IF" -o "\$OUT_FILE" --enable_status=1 &
 HCX_PID=\$!
 
@@ -148,114 +192,132 @@ while kill -0 "\$HCX_PID" 2>/dev/null; do
     FREE_NOW_KB=\$(df -k /tmp | awk 'NR==2 {print \$4}')
     if [ "\$CUR_KB" -ge "\$MAX_SIZE_KB" ] || [ "\$FREE_NOW_KB" -lt "\$MIN_FREE_KB" ]; then
       echo "[hcx-capture] Достигнут лимит (файл=\${CUR_KB} КБ, свободно=\${FREE_NOW_KB} КБ). Остановка."
-      kill "\$HCX_PID" 2>/dev/null
+      kill "\$HCX_PID" 2>/dev/null || true
       break
     fi
   fi
 done
 
 wait "\$HCX_PID" 2>/dev/null || true
-echo "[hcx-capture] Готово. Скопируйте файл на ПК:"
-echo "  scp -O root@192.168.1.1:\$OUT_FILE ./capture.pcapng"
+echo "[hcx-capture] Готово. Заберите дамп на ПК:"
+echo "  scp -O root@192.168.1.1:\${OUT_FILE} ./capture.pcapng"
 `;
 }
 
 export function generateBuildScript(config: BuildConfig): string {
   const target = TARGET_SPECS[config.target];
-  const feedsStep = config.includeBpfLibpcap
-    ? `./scripts/feeds update base && ./scripts/feeds install libpcap`
-    : `# Зависимость libpcap отключена — экономия ~120 КБ в /overlay для 4/32`;
-  const wrapperCopy = config.includeCaptureWrapper
-    ? `mkdir -p "$PKG_DIR/files"
-cp "$SCRIPT_DIR/hcx-capture.sh" "$PKG_DIR/files/hcx-capture.sh"
-chmod +x "$PKG_DIR/files/hcx-capture.sh"`
-    : '';
+  const withLibpcap = config.includeBpfLibpcap ? '1' : '0';
+  const disableStatusOut = config.disableStatusOut ? '1' : '0';
+  const includeWrapper = config.includeCaptureWrapper ? '1' : '0';
 
   return `#!/usr/bin/env bash
 set -euo pipefail
 
-# Автосборка hcxdumptool ${config.version}-${config.packageRelease} для OpenWrt ${OPENWRT_VERSION}
-# Цель: ${target.target}/${target.subtarget} (${target.arch}) | Профиль: ${config.flashProfile}
+# Автосборка hcxdumptool для OpenWrt ${OPENWRT_VERSION} (mips_24kc: 4/32 и 8/64)
+# Можно переопределять PROFILE, OWRT_TARGET, OWRT_SUBTARGET, HCX_VERSION, WITH_LIBPCAP, DISABLE_STATUSOUT.
 
 SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 WORK_DIR="$SCRIPT_DIR/work"
 OUT_DIR="$SCRIPT_DIR/out"
-SDK_ARCHIVE="${target.sdkFilename}"
-SDK_URL="${target.sdkUrl}"
-SDK_FALLBACK_URL="${target.fallbackSdkUrl}"
+
+OPENWRT_VER="\${OPENWRT_VER:-${OPENWRT_VERSION}}"
+HCX_VERSION="\${HCX_VERSION:-${config.version}}"
+PKG_RELEASE="\${PKG_RELEASE:-${config.packageRelease}}"
+PROFILE="\${PROFILE:-${config.flashProfile}}"
+OWRT_TARGET="\${OWRT_TARGET:-${target.target}}"
+OWRT_SUBTARGET="\${OWRT_SUBTARGET:-${target.subtarget}}"
+WITH_LIBPCAP="\${WITH_LIBPCAP:-${withLibpcap}}"
+DISABLE_STATUSOUT="\${DISABLE_STATUSOUT:-${disableStatusOut}}"
+INCLUDE_WRAPPER="\${INCLUDE_WRAPPER:-${includeWrapper}}"
+ARTIFACT_LABEL="\${ARTIFACT_LABEL:-\${PROFILE}-\${OWRT_TARGET}-\${OWRT_SUBTARGET}}"
+
+SDK_ARCHIVE="openwrt-sdk-\${OPENWRT_VER}-\${OWRT_TARGET}-\${OWRT_SUBTARGET}_gcc-7.5.0_musl.Linux-x86_64.tar.xz"
+SDK_URL="https://downloads.openwrt.org/releases/\${OPENWRT_VER}/targets/\${OWRT_TARGET}/\${OWRT_SUBTARGET}/\${SDK_ARCHIVE}"
+
+ALT_SUBTARGET="generic"
+[ "\$OWRT_SUBTARGET" = "generic" ] && ALT_SUBTARGET="tiny"
+SDK_FALLBACK_ARCHIVE="openwrt-sdk-\${OPENWRT_VER}-\${OWRT_TARGET}-\${ALT_SUBTARGET}_gcc-7.5.0_musl.Linux-x86_64.tar.xz"
+SDK_FALLBACK_URL="https://downloads.openwrt.org/releases/\${OPENWRT_VER}/targets/\${OWRT_TARGET}/\${ALT_SUBTARGET}/\${SDK_FALLBACK_ARCHIVE}"
 
 mkdir -p "$WORK_DIR" "$OUT_DIR"
 
-echo "==> [1/5] Проверка инструментов сборки..."
-for cmd in curl tar xz make gcc g++ python3 file; do
+echo "==> Конфигурация: OpenWrt \${OPENWRT_VER} (\${OWRT_TARGET}/\${OWRT_SUBTARGET}), hcxdumptool \${HCX_VERSION}-\${PKG_RELEASE}, профиль \${PROFILE}"
+
+for cmd in curl tar xz make gcc g++ python3 file sha256sum; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "Не найдена утилита: $cmd"
-    echo "Для Debian/Ubuntu выполните:"
-    echo "  sudo apt-get update && sudo apt-get install -y build-essential libncurses5-dev gawk git libssl-dev gettext zlib1g-dev swig unzip time rsync python3 curl xz-utils file"
+    echo "Ошибка: не найдена утилита '$cmd'."
+    echo "Debian/Ubuntu: sudo apt-get update && sudo apt-get install -y build-essential libncurses5-dev gawk git libssl-dev gettext zlib1g-dev swig unzip time rsync python3 curl xz-utils file"
     exit 1
   fi
 done
 
 cd "$WORK_DIR"
-if [ ! -f "$SDK_ARCHIVE" ]; then
-  echo "==> [2/5] Скачивание OpenWrt SDK ${OPENWRT_VERSION} (${target.target}/${target.subtarget})..."
-  if ! curl -fL --retry 3 -o "$SDK_ARCHIVE" "$SDK_URL"; then
-    echo "Внимание: основной SDK не найден, пробуем ABI-совместимый mips_24kc SDK..."
-    curl -fL --retry 3 -o "$SDK_ARCHIVE" "$SDK_FALLBACK_URL"
+ACTIVE_ARCHIVE="$SDK_ARCHIVE"
+[ ! -f "$ACTIVE_ARCHIVE" ] && [ -f "$SDK_FALLBACK_ARCHIVE" ] && ACTIVE_ARCHIVE="$SDK_FALLBACK_ARCHIVE"
+
+if [ ! -f "$ACTIVE_ARCHIVE" ]; then
+  if curl -fL --retry 3 -o "$SDK_ARCHIVE" "$SDK_URL"; then
+    ACTIVE_ARCHIVE="$SDK_ARCHIVE"
+  else
+    rm -f "$SDK_ARCHIVE"
+    curl -fL --retry 3 -o "$SDK_FALLBACK_ARCHIVE" "$SDK_FALLBACK_URL"
+    ACTIVE_ARCHIVE="$SDK_FALLBACK_ARCHIVE"
   fi
-else
-  echo "==> [2/5] Используем уже скачанный $SDK_ARCHIVE"
 fi
 
-SDK_TOP="$(tar -tf "$SDK_ARCHIVE" | head -n1 | cut -d/ -f1)"
-if [ ! -d "$SDK_TOP" ]; then
-  echo "==> [3/5] Распаковка $SDK_ARCHIVE..."
-  tar -xf "$SDK_ARCHIVE"
-else
-  echo "==> [3/5] SDK уже распакован: $SDK_TOP"
-fi
+SDK_TOP="$(tar -tf "$ACTIVE_ARCHIVE" | head -n1 | cut -d/ -f1)"
+[ ! -d "$SDK_TOP" ] && tar -xf "$ACTIVE_ARCHIVE"
 
 cd "$WORK_DIR/$SDK_TOP"
-${feedsStep}
+if [ "$WITH_LIBPCAP" = "1" ]; then
+  ./scripts/feeds update base
+  ./scripts/feeds install libpcap
+fi
 
 PKG_DIR="package/network/utils/hcxdumptool"
-mkdir -p "$PKG_DIR"
+rm -rf "$PKG_DIR" && mkdir -p "$PKG_DIR"
 cp "$SCRIPT_DIR/Makefile" "$PKG_DIR/Makefile"
-${wrapperCopy}
+if [ "$INCLUDE_WRAPPER" = "1" ] && [ -f "$SCRIPT_DIR/hcx-capture.sh" ]; then
+  mkdir -p "$PKG_DIR/files"
+  cp "$SCRIPT_DIR/hcx-capture.sh" "$PKG_DIR/files/hcx-capture.sh"
+  chmod +x "$PKG_DIR/files/hcx-capture.sh"
+fi
 
-echo "==> [4/5] Компиляция hcxdumptool ${config.version} для ${target.arch}..."
 make defconfig
 make package/hcxdumptool/clean || true
-make package/hcxdumptool/compile V=s -j"$(nproc)"
+make package/hcxdumptool/compile \\
+  HCX_VERSION="$HCX_VERSION" \\
+  HCX_RELEASE="$PKG_RELEASE" \\
+  HCX_WITH_LIBPCAP="$WITH_LIBPCAP" \\
+  HCX_DISABLE_STATUSOUT="$DISABLE_STATUSOUT" \\
+  HCX_INCLUDE_WRAPPER="$INCLUDE_WRAPPER" \\
+  V=s -j"$(nproc)"
 
-echo "==> [5/5] Копирование .ipk в $OUT_DIR..."
 IPK_PATH="$(find bin/packages -name 'hcxdumptool_*.ipk' | head -n1)"
 if [ -z "$IPK_PATH" ]; then
-  echo "Ошибка: .ipk не найден в bin/packages"
+  echo "Ошибка: .ipk пакет не найден"
   exit 1
 fi
-cp "$IPK_PATH" "$OUT_DIR/"
-FINAL_IPK="$OUT_DIR/$(basename "$IPK_PATH")"
-ls -lh "$FINAL_IPK"
-sha256sum "$FINAL_IPK" > "$FINAL_IPK.sha256"
 
-echo ""
-echo "Готово! Собран пакет:"
-echo "  $FINAL_IPK"
-echo "Проверка: работает на OpenWrt ${OPENWRT_VERSION} ${target.arch} (и 4/32, и 8/64)."
-echo "Установка на роутер:"
-echo "  scp -O '$FINAL_IPK' root@192.168.1.1:/tmp/"
-echo "  ssh root@192.168.1.1 'opkg install /tmp/$(basename "$FINAL_IPK")'"
+BUILT_BIN="$(find build_dir -path '*/hcxdumptool-*/hcxdumptool' -type f | head -n1 || true)"
+[ -n "$BUILT_BIN" ] && echo "ELF: $(file "$BUILT_BIN")"
+
+OUT_NAME="hcxdumptool_\${HCX_VERSION}-\${PKG_RELEASE}_\${ARTIFACT_LABEL}_mips_24kc.ipk"
+cp "$IPK_PATH" "$OUT_DIR/$OUT_NAME"
+cd "$OUT_DIR"
+sha256sum "$OUT_NAME" > "\${OUT_NAME}.sha256"
+ls -lh "$OUT_DIR/$OUT_NAME"
 `;
 }
 
 export function generateDockerfile(config: BuildConfig): string {
   const target = TARGET_SPECS[config.target];
 
-  return `# Reproducible OpenWrt ${OPENWRT_VERSION} builder for hcxdumptool ${config.version} (${target.arch})
+  return `# Docker-сборщик hcxdumptool для OpenWrt ${OPENWRT_VERSION} (${target.arch})
 # Запуск:
-#   docker build -t openwrt-hcx-builder .
-#   docker run --rm -v "$(pwd)/out:/builder/out" openwrt-hcx-builder
+#   docker build -t openwrt-hcx-builder ./openwrt
+#   docker run --rm -e PROFILE=4-32 -e OWRT_TARGET=ar71xx -v "$(pwd)/openwrt/out:/builder/out" openwrt-hcx-builder
+#   docker run --rm -e PROFILE=8-64 -e OWRT_TARGET=ath79  -v "$(pwd)/openwrt/out:/builder/out" openwrt-hcx-builder
 
 FROM debian:bullseye-slim
 
@@ -267,8 +329,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \\
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /builder
-COPY Makefile build.sh ./
-${config.includeCaptureWrapper ? 'COPY hcx-capture.sh ./\n' : ''}RUN chmod +x /builder/build.sh${config.includeCaptureWrapper ? ' /builder/hcx-capture.sh' : ''}
+COPY Makefile build.sh${config.includeCaptureWrapper ? ' hcx-capture.sh' : ''} ./
+RUN chmod +x /builder/build.sh${config.includeCaptureWrapper ? ' /builder/hcx-capture.sh' : ''}
+
+ENV OPENWRT_VER=${OPENWRT_VERSION} \\
+    HCX_VERSION=${config.version} \\
+    PKG_RELEASE=${config.packageRelease} \\
+    PROFILE=${config.flashProfile} \\
+    OWRT_TARGET=${target.target}
 
 CMD ["/builder/build.sh"]
 `;
@@ -277,44 +345,222 @@ CMD ["/builder/build.sh"]
 export function generateGithubAction(config: BuildConfig): string {
   const target = TARGET_SPECS[config.target];
 
-  return `# Поместите в .github/workflows/build-openwrt-ipk.yml
-# Собирает готовый .ipk прямо в GitHub Actions (не нужен локальный Linux).
-
-name: Build hcxdumptool OpenWrt ${OPENWRT_VERSION} (${target.arch})
+  return `name: Build OpenWrt ${OPENWRT_VERSION} hcxdumptool (.ipk)
 
 on:
   workflow_dispatch:
+    inputs:
+      hcx_version:
+        description: 'Версия ZerBea/hcxdumptool (для ядра Linux 4.14)'
+        required: true
+        default: '${config.version}'
+        type: choice
+        options:
+          - '6.2.7'
+          - '6.1.5'
+          - '6.0.5'
+      target_family:
+        description: 'Ветка OpenWrt ${OPENWRT_VERSION}'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - 'both'
+          - 'ar71xx'
+          - 'ath79'
+      pkg_release:
+        description: 'Номер релиза пакета (PKG_RELEASE)'
+        required: true
+        default: '${config.packageRelease}'
+        type: string
   push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
     paths:
-      - 'Makefile'
-      - 'build.sh'
-      - 'hcx-capture.sh'
+      - 'openwrt/**'
       - '.github/workflows/build-openwrt-ipk.yml'
 
+permissions:
+  contents: write
+
 jobs:
-  build-ipk:
+  prepare-matrix:
     runs-on: ubuntu-22.04
+    outputs:
+      matrix: \${{ steps.set-matrix.outputs.matrix }}
+      hcx_version: \${{ steps.set-matrix.outputs.hcx_version }}
+      pkg_release: \${{ steps.set-matrix.outputs.pkg_release }}
+    steps:
+      - id: set-matrix
+        shell: bash
+        run: |
+          if [[ "\${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            HCX_VER="\${{ inputs.hcx_version }}"
+            PKG_REL="\${{ inputs.pkg_release }}"
+            TARGET_OPT="\${{ inputs.target_family }}"
+          else
+            HCX_VER="${config.version}"
+            PKG_REL="${config.packageRelease}"
+            TARGET_OPT="${target.target}"
+            if [[ "\${{ github.ref }}" == refs/tags/v* ]]; then
+              TAG_NAME="\${GITHUB_REF#refs/tags/v}"
+              if [[ "$TAG_NAME" =~ ^([0-9]+\\.[0-9]+\\.[0-9]+)-([0-9]+)$ ]]; then
+                HCX_VER="\${BASH_REMATCH[1]}"
+                PKG_REL="\${BASH_REMATCH[2]}"
+              elif [[ "$TAG_NAME" =~ ^([0-9]+\\.[0-9]+\\.[0-9]+)$ ]]; then
+                HCX_VER="\${BASH_REMATCH[1]}"
+              fi
+              TARGET_OPT="both"
+            fi
+          fi
+
+          if [[ "$TARGET_OPT" == "both" ]]; then
+            MATRIX='{"include":[
+              {"profile":"4-32","target":"ar71xx","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ar71xx-tiny"},
+              {"profile":"8-64","target":"ar71xx","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ar71xx-generic"},
+              {"profile":"4-32","target":"ath79","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ath79-tiny"},
+              {"profile":"8-64","target":"ath79","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ath79-generic"}
+            ]}'
+          elif [[ "$TARGET_OPT" == "ath79" ]]; then
+            MATRIX='{"include":[
+              {"profile":"4-32","target":"ath79","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ath79-tiny"},
+              {"profile":"8-64","target":"ath79","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ath79-generic"}
+            ]}'
+          else
+            MATRIX='{"include":[
+              {"profile":"4-32","target":"ar71xx","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ar71xx-tiny"},
+              {"profile":"8-64","target":"ar71xx","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ar71xx-generic"}
+            ]}'
+          fi
+
+          COMPACT_MATRIX="$(echo "$MATRIX" | tr -d '\\n' | sed 's/  */ /g')"
+          echo "matrix=\${COMPACT_MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "hcx_version=\${HCX_VER}" >> "$GITHUB_OUTPUT"
+          echo "pkg_release=\${PKG_REL}" >> "$GITHUB_OUTPUT"
+
+  build-ipk:
+    needs: prepare-matrix
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix: \${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
+    env:
+      OPENWRT_VER: '${OPENWRT_VERSION}'
+      HCX_VERSION: \${{ needs.prepare-matrix.outputs.hcx_version }}
+      PKG_RELEASE: \${{ needs.prepare-matrix.outputs.pkg_release }}
+      PROFILE: \${{ matrix.profile }}
+      OWRT_TARGET: \${{ matrix.target }}
+      OWRT_SUBTARGET: \${{ matrix.subtarget }}
+      WITH_LIBPCAP: \${{ matrix.libpcap }}
+      DISABLE_STATUSOUT: \${{ matrix.no_statusout }}
+      ARTIFACT_LABEL: \${{ matrix.label }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install OpenWrt SDK dependencies
+      - name: Install OpenWrt SDK build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libncurses5-dev gawk git \\
-            libssl-dev gettext zlib1g-dev swig unzip time rsync python3 curl xz-utils file
+          sudo apt-get install -y --no-install-recommends \\
+            build-essential libncurses5-dev gawk git libssl-dev \\
+            gettext zlib1g-dev swig unzip time rsync python3 \\
+            curl xz-utils file
 
-      - name: Build hcxdumptool ${config.version} (${target.target}/${target.subtarget})
+      - name: Cache OpenWrt ${OPENWRT_VERSION} SDK archive
+        uses: actions/cache@v4
+        with:
+          path: openwrt/work/*.tar.xz
+          key: openwrt-sdk-${OPENWRT_VERSION}-\${{ matrix.target }}-\${{ matrix.subtarget }}
+          restore-keys: |
+            openwrt-sdk-${OPENWRT_VERSION}-\${{ matrix.target }}-
+
+      - name: Compile hcxdumptool (\${{ matrix.label }})
         run: |
-          chmod +x build.sh${config.includeCaptureWrapper ? ' hcx-capture.sh' : ''}
+          chmod +x openwrt/build.sh${config.includeCaptureWrapper ? ' openwrt/hcx-capture.sh' : ''}
+          cd openwrt
           ./build.sh
 
-      - name: Upload .ipk artifact
+      - name: Verify package contents and checksum
+        run: |
+          cd openwrt/out
+          ls -lh
+          sha256sum -c ./*.sha256
+
+      - name: Upload .ipk artifact (\${{ matrix.label }})
         uses: actions/upload-artifact@v4
         with:
-          name: hcxdumptool-${config.version}-openwrt-${OPENWRT_VERSION}-${target.arch}
-          path: out/*
+          name: hcxdumptool-\${{ needs.prepare-matrix.outputs.hcx_version }}-\${{ matrix.label }}-mips_24kc
+          path: openwrt/out/*
+          if-no-files-found: error
           retention-days: 30
+
+  release:
+    needs: [prepare-matrix, build-ipk]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all compiled artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-ipk
+          merge-multiple: true
+
+      - name: Prepare combined SHA256SUMS
+        run: |
+          cd dist-ipk
+          rm -f SHA256SUMS
+          sha256sum *.ipk > SHA256SUMS
+          ls -lh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          name: "hcxdumptool \${{ needs.prepare-matrix.outputs.hcx_version }} (OpenWrt ${OPENWRT_VERSION} mips_24kc)"
+          files: |
+            dist-ipk/*.ipk
+            dist-ipk/SHA256SUMS
+`;
+}
+
+export function generateGitignore(): string {
+  return `openwrt/work/
+openwrt/out/
+dist-ipk/
+*.ipk
+*.tar.xz
+*.sha256
+.DS_Store
+`;
+}
+
+export function generateLicense(): string {
+  return `MIT License
+
+Copyright (c) 2026 OpenWrt Buildkit Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 `;
 }
 
@@ -324,72 +570,60 @@ export function generateReadme(config: BuildConfig): string {
   const rev = REVISION_SPECS[config.revision];
   const ver = HCX_VERSION_SPECS[config.version];
 
-  return `# Комплект сборки hcxdumptool ${config.version} для OpenWrt ${OPENWRT_VERSION}
+  return `# hcxdumptool ${config.version} для OpenWrt ${OPENWRT_VERSION} (4/32 и 8/64)
 
 - **Устройство:** TP-Link ${rev.label} (${rev.soc})
-- **Профиль памяти:** ${profile.label}
+- **Профиль по умолчанию:** ${profile.label}
 - **Цель / архитектура:** \`${target.target}/${target.subtarget}\` (\`${target.arch}\`)
-- **Ядро OpenWrt 19.07:** Linux 4.14 (gcc ${OPENWRT_VERSION === '19.07.10' ? '7.5.0' : '7.x'}, musl)
-- **Версия ZerBea/hcxdumptool:** \`${config.version}\` (${ver.archiveUrl})
+- **Ядро OpenWrt 19.07.10:** Linux 4.14 (\`gcc-7.5.0_musl\`)
+- **Исходники ZerBea/hcxdumptool:** \`${config.version}\` (${ver.archiveUrl})
 
-> **Почему один пакет подходит и для 4/32, и для 8/64?**
-> Процессор и архитектура одинаковые (\`${target.arch}\`, big-endian MIPS). Разница только в свободном месте \`/overlay\` и объёме \`/tmp\` (RAM).
+## Структура репозитория
 
-## Вариант 1: Локальная сборка на Linux / WSL2
-
-\`\`\`bash
-chmod +x build.sh${config.includeCaptureWrapper ? ' hcx-capture.sh' : ''}
-./build.sh
+\`\`\`text
+.github/workflows/build-openwrt-ipk.yml   # Матричная сборка 4/32 и 8/64 + GitHub Releases
+openwrt/
+  Makefile                                # Параметризованный OpenWrt 19.07.10 Makefile
+  build.sh                                # Скачивание SDK, сборка, проверка ELF и SHA256
+  hcx-capture.sh                          # Лёгкая обёртка захвата через iw
+  Dockerfile                              # Сборка в контейнере Debian Bullseye
+.gitignore
+LICENSE
+README.md
 \`\`\`
 
-После завершения готовый \`.ipk\` и его \`.sha256\` появятся в папке \`./out/\`.
-
-## Вариант 2: Сборка в Docker (Windows / macOS / Linux)
+## Автосборка и релиз на GitHub
 
 \`\`\`bash
-docker build -t openwrt-hcx-builder .
-docker run --rm -v "$(pwd)/out:/builder/out" openwrt-hcx-builder
+git init
+git add .
+git commit -m "Add OpenWrt 19.07.10 hcxdumptool buildkit"
+git branch -M main
+git remote add origin https://github.com/<USER>/<REPO>.git
+git push -u origin main
+
+# Чтобы автоматически собрать все 4 пакета и опубликовать GitHub Release:
+git tag v${config.version}-${config.packageRelease}
+git push origin v${config.version}-${config.packageRelease}
 \`\`\`
 
-## Вариант 3: Облачная сборка через GitHub Actions
+## Локальная сборка (Linux / WSL2)
 
-1. Создайте пустой репозиторий на GitHub и загрузите файлы этого архива.
-2. Откройте вкладку **Actions** → **Build hcxdumptool OpenWrt ${OPENWRT_VERSION} (${target.arch})** → **Run workflow**.
-3. Скачайте готовый \`.ipk\` из раздела **Artifacts**.
+\`\`\`bash
+chmod +x openwrt/build.sh${config.includeCaptureWrapper ? ' openwrt/hcx-capture.sh' : ''}
+PROFILE=4-32 OWRT_TARGET=ar71xx HCX_VERSION=${config.version} ./openwrt/build.sh
+PROFILE=8-64 OWRT_TARGET=ath79  HCX_VERSION=${config.version} ./openwrt/build.sh
+\`\`\`
 
-## Готовый community-пакет (если не хотите собирать)
+## Готовый community-пакет
 
-Проверенный предсобранный пакет \`hcxdumptool-custom_6.1.5-3_mips_24kc.ipk\` опубликован здесь:
-${PREBUILT_COMMUNITY_URL}
+\`hcxdumptool-custom_6.1.5-3_mips_24kc.ipk\`: ${PREBUILT_COMMUNITY_URL}
 
 ## Установка на роутер
 
 \`\`\`bash
-scp -O out/hcxdumptool_${config.version}-${config.packageRelease}_${target.arch}.ipk root@192.168.1.1:/tmp/
-ssh root@192.168.1.1 "df -h /overlay && opkg install /tmp/hcxdumptool_${config.version}-${config.packageRelease}_${target.arch}.ipk"
-\`\`\`
-
-## Запуск захвата (без aircrack-ng)
-
-${
-  config.includeCaptureWrapper
-    ? `\`\`\`bash
-hcx-capture wlan0 /tmp/capture.pcapng
-\`\`\``
-    : `\`\`\`bash
-iw dev wlan0 interface add mon0 type monitor
-ip link set mon0 up
-hcxdumptool -i mon0 -o /tmp/capture.pcapng --enable_status=1
-\`\`\``
-}
-
-## Конвертация .pcapng (на ПК, не на роутере!)
-
-На роутере 4/32 и 8/64 **нельзя** запускать \`hcxtools\`/\`hcxpcapngtool\` — он тянет \`libopenssl\`, \`zlib\` и \`libcurl\`. Перенесите дамп на ПК:
-
-\`\`\`bash
-scp -O root@192.168.1.1:/tmp/capture.pcapng ./capture.pcapng
-hcxpcapngtool -o hashes.hc22000 capture.pcapng
+scp -O openwrt/out/hcxdumptool_${config.version}-${config.packageRelease}_4-32-ar71xx-tiny_mips_24kc.ipk root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 "df -h /overlay /tmp && opkg install /tmp/hcxdumptool_${config.version}-${config.packageRelease}_4-32-ar71xx-tiny_mips_24kc.ipk"
 \`\`\`
 `;
 }
@@ -397,44 +631,45 @@ hcxpcapngtool -o hashes.hc22000 capture.pcapng
 export function generateAllFiles(config: BuildConfig): GeneratedFile[] {
   const files: GeneratedFile[] = [
     {
-      id: 'makefile',
-      filename: 'Makefile',
-      bundlePath: 'Makefile',
-      label: 'Makefile',
-      language: 'makefile',
-      mode: 0o644,
-      description: 'Описание пакета OpenWrt 19.07.10 с флагами размера и зависимостями.',
-      content: generateMakefile(config),
-    },
-    {
-      id: 'build-sh',
-      filename: 'build.sh',
-      bundlePath: 'build.sh',
-      label: 'build.sh',
-      language: 'bash',
-      mode: 0o755,
-      description: 'Автоматическое скачивание SDK 19.07.10 и сборка .ipk под mips_24kc.',
-      content: generateBuildScript(config),
-    },
-    {
-      id: 'dockerfile',
-      filename: 'Dockerfile',
-      bundlePath: 'Dockerfile',
-      label: 'Dockerfile',
-      language: 'dockerfile',
-      mode: 0o644,
-      description: 'Изолированный контейнер Debian Bullseye для сборки на любой ОС.',
-      content: generateDockerfile(config),
-    },
-    {
       id: 'github-action',
       filename: 'build-openwrt-ipk.yml',
       bundlePath: '.github/workflows/build-openwrt-ipk.yml',
       label: 'GitHub Actions',
       language: 'yaml',
       mode: 0o644,
-      description: 'Workflow для бесплатной сборки готового .ipk прямо на GitHub.',
+      description:
+        'Матричная сборка 4/32 и 8/64 (ar71xx/ath79), кеш SDK и авто-релизы по тегу v*.',
       content: generateGithubAction(config),
+    },
+    {
+      id: 'makefile',
+      filename: 'Makefile',
+      bundlePath: 'openwrt/Makefile',
+      label: 'Makefile',
+      language: 'makefile',
+      mode: 0o644,
+      description: 'Параметризованный OpenWrt 19.07.10 Makefile (4/32 и 8/64).',
+      content: generateMakefile(config),
+    },
+    {
+      id: 'build-sh',
+      filename: 'build.sh',
+      bundlePath: 'openwrt/build.sh',
+      label: 'build.sh',
+      language: 'bash',
+      mode: 0o755,
+      description: 'Автоскачивание SDK 19.07.10, сборка .ipk, проверка ELF и SHA256.',
+      content: generateBuildScript(config),
+    },
+    {
+      id: 'dockerfile',
+      filename: 'Dockerfile',
+      bundlePath: 'openwrt/Dockerfile',
+      label: 'Dockerfile',
+      language: 'dockerfile',
+      mode: 0o644,
+      description: 'Изолированный контейнер Debian Bullseye для сборки на любой ОС.',
+      content: generateDockerfile(config),
     },
   ];
 
@@ -442,25 +677,47 @@ export function generateAllFiles(config: BuildConfig): GeneratedFile[] {
     files.push({
       id: 'wrapper',
       filename: 'hcx-capture.sh',
-      bundlePath: 'hcx-capture.sh',
+      bundlePath: 'openwrt/hcx-capture.sh',
       label: 'hcx-capture.sh',
       language: 'bash',
       mode: 0o755,
-      description: 'Обёртка для захвата через iw с контролем свободной RAM в /tmp.',
-      content: generateCaptureWrapper(config),
+      description: 'Обёртка захвата через iw с автоопределением лимита 32/64 МБ RAM.',
+      content: generateCaptureWrapper(),
     });
   }
 
-  files.push({
-    id: 'readme',
-    filename: 'README.md',
-    bundlePath: 'README.md',
-    label: 'README.md',
-    language: 'markdown',
-    mode: 0o644,
-    description: 'Краткая инструкция по сборке, установке и выгрузке .pcapng.',
-    content: generateReadme(config),
-  });
+  files.push(
+    {
+      id: 'gitignore',
+      filename: '.gitignore',
+      bundlePath: '.gitignore',
+      label: '.gitignore',
+      language: 'text',
+      mode: 0o644,
+      description: 'Исключает SDK, work/, out/ и временные .ipk/.sha256 из Git.',
+      content: generateGitignore(),
+    },
+    {
+      id: 'license',
+      filename: 'LICENSE',
+      bundlePath: 'LICENSE',
+      label: 'LICENSE',
+      language: 'text',
+      mode: 0o644,
+      description: 'Лицензия MIT для публикации репозитория на GitHub.',
+      content: generateLicense(),
+    },
+    {
+      id: 'readme',
+      filename: 'README.md',
+      bundlePath: 'README.md',
+      label: 'README.md',
+      language: 'markdown',
+      mode: 0o644,
+      description: 'Документация репозитория, команды push/tag, сборка и установка.',
+      content: generateReadme(config),
+    }
+  );
 
   return files;
 }

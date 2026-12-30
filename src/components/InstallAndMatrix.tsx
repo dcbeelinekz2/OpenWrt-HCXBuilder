@@ -27,30 +27,30 @@ export function InstallAndMatrix({ config }: InstallAndMatrixProps) {
 
   const steps: CommandStep[] = [
     {
+      id: 'github-push',
+      title: '1. Выгрузить в GitHub и выпустить .ipk через Actions',
+      note: 'Workflow сам соберёт 4 пакета (4/32 и 8/64 для ar71xx и ath79), посчитает SHA256SUMS и прикрепит их к GitHub Release.',
+      command: `git tag v${config.version}-${config.packageRelease}\ngit push origin main\ngit push origin v${config.version}-${config.packageRelease}`,
+    },
+    {
       id: 'build-local',
-      title: '1. Собрать пакет .ipk (Linux / WSL2 или Docker)',
-      note: 'После распаковки архива запустите скрипт — он сам скачает SDK 19.07.10 и положит готовый .ipk в ./out/.',
-      command: `chmod +x build.sh${config.includeCaptureWrapper ? ' hcx-capture.sh' : ''} && ./build.sh\n# Или через Docker (работает на Windows и macOS):\ndocker build -t openwrt-hcx-builder .\ndocker run --rm -v "$(pwd)/out:/builder/out" openwrt-hcx-builder`,
+      title: '2. Или собрать локально (Linux / WSL2 / Docker)',
+      note: 'Флаг PROFILE переключает профиль между минимальным 4/32 и полным 8/64 (+libpcap1).',
+      command: `chmod +x openwrt/build.sh${config.includeCaptureWrapper ? ' openwrt/hcx-capture.sh' : ''}\nPROFILE=${config.flashProfile} OWRT_TARGET=${target.target} HCX_VERSION=${config.version} ./openwrt/build.sh`,
     },
     {
       id: 'install-ipk',
-      title: '2. Проверить место и установить на TL-WR740N',
+      title: '3. Проверить место и установить на TL-WR740N',
       note: 'Флаг -O в scp обязателен для Dropbear в OpenWrt 19.07. Перед установкой убедитесь, что в /overlay хватает места.',
-      command: `scp -O out/${ipkName} root@192.168.1.1:/tmp/\nssh root@192.168.1.1 "df -h /overlay /tmp && free && opkg install /tmp/${ipkName}"`,
+      command: `scp -O openwrt/out/${ipkName} root@192.168.1.1:/tmp/\nssh root@192.168.1.1 "df -h /overlay /tmp && free && opkg install /tmp/${ipkName}"`,
     },
     {
       id: 'run-capture',
-      title: '3. Запустить захват без тяжёлого aircrack-ng',
-      note: 'Встроенной утилиты iw достаточно для создания monitor-интерфейса на драйвере ath9k.',
+      title: '4. Запустить захват и забрать дамп на ПК',
+      note: 'Конвертация в .hc22000 выполняется только на компьютере — hcxtools слишком тяжёлый для 4/32 и 8/64.',
       command: config.includeCaptureWrapper
-        ? `hcx-capture wlan0 /tmp/capture.pcapng`
-        : `iw dev wlan0 interface add mon0 type monitor\nip link set mon0 up\nhcxdumptool -i mon0 -o /tmp/capture.pcapng --enable_status=1`,
-    },
-    {
-      id: 'pull-convert',
-      title: '4. Забрать дамп и конвертировать на ПК',
-      note: 'На роутер 4/32 и 8/64 не ставьте hcxtools — он требует OpenSSL, zlib и curl. Конвертация выполняется только на компьютере.',
-      command: `scp -O root@192.168.1.1:/tmp/capture.pcapng ./capture.pcapng\nhcxpcapngtool -o hashes.hc22000 capture.pcapng`,
+        ? `hcx-capture wlan0 /tmp/capture.pcapng\n# На ПК:\nscp -O root@192.168.1.1:/tmp/capture.pcapng ./capture.pcapng\nhcxpcapngtool -o hashes.hc22000 capture.pcapng`
+        : `iw dev wlan0 interface add mon0 type monitor\nip link set mon0 up\nhcxdumptool -i mon0 -o /tmp/capture.pcapng --enable_status=1\n# На ПК:\nscp -O root@192.168.1.1:/tmp/capture.pcapng ./capture.pcapng\nhcxpcapngtool -o hashes.hc22000 capture.pcapng`,
     },
   ];
 

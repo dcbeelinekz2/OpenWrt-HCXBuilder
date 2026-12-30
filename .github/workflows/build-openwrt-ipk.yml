@@ -1,0 +1,180 @@
+name: Build OpenWrt 19.07.10 hcxdumptool (.ipk)
+
+on:
+  workflow_dispatch:
+    inputs:
+      hcx_version:
+        description: 'Версия ZerBea/hcxdumptool (для ядра Linux 4.14)'
+        required: true
+        default: '6.2.7'
+        type: choice
+        options:
+          - '6.2.7'
+          - '6.1.5'
+          - '6.0.5'
+      target_family:
+        description: 'Ветка OpenWrt 19.07.10'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - 'both'
+          - 'ar71xx'
+          - 'ath79'
+      pkg_release:
+        description: 'Номер релиза пакета (PKG_RELEASE)'
+        required: true
+        default: '1'
+        type: string
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+    paths:
+      - 'openwrt/**'
+      - '.github/workflows/build-openwrt-ipk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-matrix:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      hcx_version: ${{ steps.set-matrix.outputs.hcx_version }}
+      pkg_release: ${{ steps.set-matrix.outputs.pkg_release }}
+    steps:
+      - id: set-matrix
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            HCX_VER="${{ inputs.hcx_version }}"
+            PKG_REL="${{ inputs.pkg_release }}"
+            TARGET_OPT="${{ inputs.target_family }}"
+          else
+            HCX_VER="6.2.7"
+            PKG_REL="1"
+            TARGET_OPT="ar71xx"
+            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+              TAG_NAME="${GITHUB_REF#refs/tags/v}"
+              if [[ "$TAG_NAME" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]]; then
+                HCX_VER="${BASH_REMATCH[1]}"
+                PKG_REL="${BASH_REMATCH[2]}"
+              elif [[ "$TAG_NAME" =~ ^([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+                HCX_VER="${BASH_REMATCH[1]}"
+              fi
+              TARGET_OPT="both"
+            fi
+          fi
+
+          if [[ "$TARGET_OPT" == "both" ]]; then
+            MATRIX='{"include":[
+              {"profile":"4-32","target":"ar71xx","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ar71xx-tiny"},
+              {"profile":"8-64","target":"ar71xx","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ar71xx-generic"},
+              {"profile":"4-32","target":"ath79","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ath79-tiny"},
+              {"profile":"8-64","target":"ath79","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ath79-generic"}
+            ]}'
+          elif [[ "$TARGET_OPT" == "ath79" ]]; then
+            MATRIX='{"include":[
+              {"profile":"4-32","target":"ath79","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ath79-tiny"},
+              {"profile":"8-64","target":"ath79","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ath79-generic"}
+            ]}'
+          else
+            MATRIX='{"include":[
+              {"profile":"4-32","target":"ar71xx","subtarget":"tiny","libpcap":"0","no_statusout":"1","label":"4-32-ar71xx-tiny"},
+              {"profile":"8-64","target":"ar71xx","subtarget":"generic","libpcap":"1","no_statusout":"0","label":"8-64-ar71xx-generic"}
+            ]}'
+          fi
+
+          COMPACT_MATRIX="$(echo "$MATRIX" | tr -d '\n' | sed 's/  */ /g')"
+          echo "matrix=${COMPACT_MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "hcx_version=${HCX_VER}" >> "$GITHUB_OUTPUT"
+          echo "pkg_release=${PKG_REL}" >> "$GITHUB_OUTPUT"
+
+  build-ipk:
+    needs: prepare-matrix
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
+    env:
+      OPENWRT_VER: '19.07.10'
+      HCX_VERSION: ${{ needs.prepare-matrix.outputs.hcx_version }}
+      PKG_RELEASE: ${{ needs.prepare-matrix.outputs.pkg_release }}
+      PROFILE: ${{ matrix.profile }}
+      OWRT_TARGET: ${{ matrix.target }}
+      OWRT_SUBTARGET: ${{ matrix.subtarget }}
+      WITH_LIBPCAP: ${{ matrix.libpcap }}
+      DISABLE_STATUSOUT: ${{ matrix.no_statusout }}
+      ARTIFACT_LABEL: ${{ matrix.label }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install OpenWrt SDK build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libncurses5-dev gawk git libssl-dev \
+            gettext zlib1g-dev swig unzip time rsync python3 \
+            curl xz-utils file
+
+      - name: Cache OpenWrt 19.07.10 SDK archive
+        uses: actions/cache@v4
+        with:
+          path: openwrt/work/*.tar.xz
+          key: openwrt-sdk-19.07.10-${{ matrix.target }}-${{ matrix.subtarget }}
+          restore-keys: |
+            openwrt-sdk-19.07.10-${{ matrix.target }}-
+
+      - name: Compile hcxdumptool (${{ matrix.label }})
+        run: |
+          chmod +x openwrt/build.sh openwrt/hcx-capture.sh
+          cd openwrt
+          ./build.sh
+
+      - name: Verify package contents and checksum
+        run: |
+          cd openwrt/out
+          ls -lh
+          sha256sum -c ./*.sha256
+
+      - name: Upload .ipk artifact (${{ matrix.label }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: hcxdumptool-${{ needs.prepare-matrix.outputs.hcx_version }}-${{ matrix.label }}-mips_24kc
+          path: openwrt/out/*
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: [prepare-matrix, build-ipk]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all compiled artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-ipk
+          merge-multiple: true
+
+      - name: Prepare combined SHA256SUMS
+        run: |
+          cd dist-ipk
+          rm -f SHA256SUMS
+          sha256sum *.ipk > SHA256SUMS
+          ls -lh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          name: "hcxdumptool ${{ needs.prepare-matrix.outputs.hcx_version }} (OpenWrt 19.07.10 mips_24kc)"
+          files: |
+            dist-ipk/*.ipk
+            dist-ipk/SHA256SUMS
