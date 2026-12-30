@@ -119,6 +119,14 @@ if [ "$WITH_LIBPCAP" = "1" ]; then
   ./scripts/feeds install libpcap
 fi
 
+touch .config
+sed -i '/^CONFIG_PACKAGE_libopenssl=/d' .config
+echo 'CONFIG_PACKAGE_libopenssl=m' >> .config
+if [ "$WITH_LIBPCAP" = "1" ]; then
+  sed -i '/^CONFIG_PACKAGE_libpcap=/d' .config
+  echo 'CONFIG_PACKAGE_libpcap=m' >> .config
+fi
+
 PKG_DIR="package/network/utils/hcxdumptool"
 rm -rf "$PKG_DIR"
 mkdir -p "$PKG_DIR"
