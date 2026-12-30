@@ -111,9 +111,11 @@ fi
 
 cd "$SDK_DIR"
 
+echo "==> Подключение feed 'packages' и установка libopenssl..."
+./scripts/feeds update packages
+./scripts/feeds install libopenssl
 if [ "$WITH_LIBPCAP" = "1" ]; then
   echo "==> Подключение feed 'packages' и установка libpcap..."
-  ./scripts/feeds update packages
   ./scripts/feeds install libpcap
 fi
 
@@ -129,7 +131,6 @@ fi
 
 echo "==> [4/5] Конфигурация SDK и компиляция hcxdumptool ${HCX_VERSION}-${PKG_RELEASE}..."
 make defconfig
-make package/libs/openssl/compile V=s -j1
 make package/hcxdumptool/clean V=s || true
 # Собираем с -j1 и V=s, чтобы любая ошибка компилятора была сразу видна в логе CI
 make package/hcxdumptool/compile \
