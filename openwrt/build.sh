@@ -145,6 +145,10 @@ if [ "$INCLUDE_WRAPPER" = "1" ] && [ -f "$SCRIPT_DIR/hcx-capture.sh" ]; then
 fi
 
 echo "==> [4/5] Конфигурация SDK и компиляция hcxdumptool ${HCX_VERSION}-${PKG_RELEASE}..."
+touch .config
+sed -i '/^CONFIG_PACKAGE_libopenssl=/d;/^CONFIG_OPENSSL_ENGINE=/d;/^CONFIG_OPENSSL_ENGINE_BUILTIN=/d;/^CONFIG_OPENSSL_ENGINE_BUILTIN_DEVCRYPTO=/d' .config
+echo 'CONFIG_PACKAGE_libopenssl=m' >> .config
+echo '# CONFIG_OPENSSL_ENGINE is not set' >> .config
 make defconfig
 make package/libs/openssl/compile V=s -j1
 make package/hcxdumptool/clean V=s || true
