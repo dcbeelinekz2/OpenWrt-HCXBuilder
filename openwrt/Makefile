@@ -33,10 +33,10 @@ include $(INCLUDE_DIR)/package.mk
 # иначе GNU Make передаёт их буквально в /bin/sh (syntax error -> exit code 2).
 
 ifeq ($(HCX_WITH_LIBPCAP),1)
-  HCX_DEPENDS:=+libpcap
+  HCX_DEPENDS:=+libopenssl +libpcap
   HCX_PCAP_PREPARE_CMD:=true
 else
-  HCX_DEPENDS:=
+  HCX_DEPENDS:=+libopenssl
   HCX_PCAP_PREPARE_CMD:=$(SED) 's/-lpcap//g' $(PKG_BUILD_DIR)/Makefile
 endif
 
