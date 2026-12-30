@@ -1,0 +1,6 @@
+{
+  "name": "Сборщик hcxdumptool для OpenWrt 19.07",
+  "description": "Конфигуратор и генератор комплекта сборки пакета ZerBea/hcxdumptool (mips_24kc) для роутеров TP-Link TL-WR740N 4/32 и 8/64 на OpenWrt 19.07.10.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
